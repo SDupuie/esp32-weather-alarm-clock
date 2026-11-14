@@ -91,6 +91,17 @@ Inside, the speaker mounts horizontally behind the display, with the optional ba
 
 *Interior layout and side section, showing the speaker and optional backup clock.*
 
+### Mounting hardware
+
+| Component | Hardware | Installation |
+| --- | --- | --- |
+| Waveshare development board and display | 4 M4 × 8 mm machine screws and M4 flat washers | Pass through the printed brackets and thread into the display assembly. |
+| Speaker | 4 M4 × 8 mm machine screws and M4 flat washers | Thread into the printed speaker posts, tapped for M4. |
+| DS3231 backup clock (RTC) | 2 M2 × 6 mm machine screws and M2 flat washers | Thread into the printed RTC posts, tapped for M2. |
+| Magnetic back cover | 8 round magnets, 5 mm diameter × 2 mm thick | Four in the case body and four in the back cover. |
+
+Before securing the magnets, check that each cover magnet attracts its matching magnet in the case body.
+
 ### Drawings
 
 The case drawings follow the CAD model. The electronics are shown as simplified illustrations. Open a sheet for its dimensions and construction details.
@@ -245,7 +256,7 @@ The **Sunrise/Sunset Offsets** page shows tonight's start and tomorrow's end. Be
 
 When a scheduled mode cannot be calculated at startup, the clock uses its last saved appearance, or Day if none is available. If the required time or solar events become unavailable while running, it keeps its current appearance. See the [Night Shift rules](docs/architecture.md#night-shift) for calculation details and defaults.
 
-**Low brightness:** The 20% setting can make the screen too dim to use its menus. Check that the display remains readable before saving a lower brightness.
+When Night Shift is active and Night brightness is set below 50%, touching the screen raises it to 50% until five seconds after your last touch. A ringing or snoozed alarm also keeps it at 50%. After you dismiss the alarm and any remaining touch time ends, the screen fades back to your saved brightness.
 
 ### Sound Machine
 
@@ -327,6 +338,8 @@ Swipe down from the clock to open settings. Saved preferences stay on the device
 Tap a text field to open the keyboard. The active input stays visible above it; Done or Close returns to the menu with your unsaved text. Passwords and API keys are masked. Weather Location accepts `City, State`, optionally followed by a country code, such as `Cincinnati,OH,US`. For a city and country without a state, use `Paris,FR`.
 
 Alarm Time and Fixed Schedule minute arrows move in five-minute steps and change the hour when minutes wrap. Opening an editor leaves its saved time unchanged. Alarm volume, Sound Machine volume and Day/Night brightness sliders adjust in 5% steps. Brightness ranges from 20–100%.
+
+**Low Day brightness:** The screen can be hard to read in bright light. Lower Day brightness in small steps and check that you can still read the screen after each save.
 
 ### Saving and canceling
 

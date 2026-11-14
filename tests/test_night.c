@@ -64,14 +64,22 @@ static bool at_utc(int year, int month, int day, int hour, int minute)
     .tm_mday = day, .tm_hour = hour, .tm_min = minute };
   clock_snapshot.usable = true;
   clock_snapshot.utc_now = timegm(&utc);
-  assert(wac_night_update(&config, &clock_snapshot) == ESP_OK);
+  assert(wac_night_update(&config, &clock_snapshot, false) == ESP_OK);
   return wac_night_active();
 }
 static bool at(int hour, int minute) { return at_utc(2026, 10, 9, hour, minute); }
-static void tick(unsigned milliseconds)
+static void update_alarm(bool alarm_active)
+{
+  assert(wac_night_update(&config, &clock_snapshot, alarm_active) == ESP_OK);
+}
+static void tick_alarm(unsigned milliseconds, bool alarm_active)
 {
   fake_clock_advance(milliseconds);
-  assert(wac_night_update(&config, &clock_snapshot) == ESP_OK);
+  update_alarm(alarm_active);
+}
+static void tick(unsigned milliseconds)
+{
+  tick_alarm(milliseconds, false);
 }
 static void fixed_schedule_checks(void)
 {
@@ -97,7 +105,7 @@ static void fixed_schedule_checks(void)
   }
   strcpy(config.night_shift_end, "06:00"); assert(at(23, 0));
   clock_snapshot.usable = false; strcpy(config.night_shift_start, "25:00");
-  assert(wac_night_update(&config, &clock_snapshot) == ESP_OK); assert(wac_night_active());
+  assert(wac_night_update(&config, &clock_snapshot, false) == ESP_OK); assert(wac_night_active());
   assert(!at(12, 0)); /* Original unavailable-time retention precedes validation. */
 }
 static void startup_and_retention_checks(void)
@@ -137,14 +145,14 @@ static void startup_and_retention_checks(void)
   assert(wac_night_init(&config, NULL) == ESP_OK); assert(wac_night_active());
   assert(fake_nvs_calls(FAKE_SET) == 1);
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_FIXED;
-  assert(wac_night_update(&config, NULL) == ESP_OK); assert(wac_night_active());
+  assert(wac_night_update(&config, NULL, false) == ESP_OK); assert(wac_night_active());
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_SOLAR;
-  assert(wac_night_update(&config, &clock_snapshot) == ESP_OK); assert(wac_night_active());
+  assert(wac_night_update(&config, &clock_snapshot, false) == ESP_OK); assert(wac_night_active());
   assert(at(12, 0)); /* An unset location keeps the retained appearance. */
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_OFF;
-  assert(wac_night_update(&config, NULL) == ESP_OK); assert(!wac_night_active());
+  assert(wac_night_update(&config, NULL, false) == ESP_OK); assert(!wac_night_active());
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_SOLAR;
-  assert(wac_night_update(&config, NULL) == ESP_OK); assert(!wac_night_active());
+  assert(wac_night_update(&config, NULL, false) == ESP_OK); assert(!wac_night_active());
   assert(fake_nvs_calls(FAKE_SET) == 2);
 }
 static void persistence_checks(void)
@@ -155,7 +163,7 @@ static void persistence_checks(void)
     assert(wac_night_init(&config, NULL) == ESP_OK);
     fake_nvs_clear_activity(); fake_nvs_fail(failure, 1);
     config.night_shift_mode = DEVICE_CONFIG_NIGHT_ALWAYS_ON;
-    assert(wac_night_update(&config, NULL) == ESP_FAIL);
+    assert(wac_night_update(&config, NULL, false) == ESP_FAIL);
     assert(wac_night_active());
     fake_nvs_clear_activity();
     for (unsigned i = 0; i < 8; ++i) tick(250);
@@ -169,7 +177,7 @@ static void persistence_checks(void)
   reset(); fake_nvs_put_u8("effective", 1); /* Same key in settings namespace. */
   assert(wac_night_init(&config, NULL) == ESP_OK); assert(!wac_night_active());
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_ALWAYS_ON;
-  assert(wac_night_update(&config, NULL) == ESP_OK);
+  assert(wac_night_update(&config, NULL, false) == ESP_OK);
   assert(fake_nvs_key_count() == 2);
   assert(!strcmp(fake_nvs_namespace(0), "wac_cfg"));
   assert(!strcmp(fake_nvs_namespace(1), "wac_night"));
@@ -211,7 +219,7 @@ static void brightness_checks(void)
   assert(brightness == 100);
   config.day_brightness = 80;
   brightness_failure = true; fake_clock_advance(250);
-  assert(wac_night_update(&config, NULL) == ESP_FAIL); assert(brightness == 95);
+  assert(wac_night_update(&config, NULL, false) == ESP_FAIL); assert(brightness == 95);
   brightness_failure = false; tick(250);
   assert(brightness == 95); /* Retry from last success 100, not BSP failed cache 95. */
   tick(250); assert(brightness == 90);
@@ -230,7 +238,7 @@ static void brightness_checks(void)
   fake_nvs_clear_activity(); fake_nvs_fail(FAKE_SET, 1);
   config.night_shift_mode = DEVICE_CONFIG_NIGHT_ALWAYS_ON;
   fake_clock_advance(250);
-  assert(wac_night_update(&config, NULL) == ESP_FAIL);
+  assert(wac_night_update(&config, NULL, false) == ESP_FAIL);
   assert(wac_night_active() && brightness == 75); /* Save error does not stop fading. */
   fake_nvs_clear_activity();
   for (unsigned i = 0; i < 20; ++i) tick(250);
@@ -239,10 +247,160 @@ static void brightness_checks(void)
   for (unsigned i = 0; i < 4; ++i) tick(250);
   assert(brightness == 30 && fake_nvs_calls(FAKE_SET) == 0);
 }
+static void brightness_boost_checks(void)
+{
+  reset(); seed(1); config.night_brightness = 20; brightness = 20;
+  assert(wac_night_init(&config, NULL) == ESP_OK);
+  wac_night_start_backlight();
+  wac_night_note_touch();
+  tick(250);
+  assert(brightness == 50 && brightness_gets == 1 && brightness_sets == 1);
+
+  /* Hold through the last millisecond before expiry, then begin the return. */
+  tick(4749); assert(brightness == 50);
+  tick(250); assert(brightness == 49);
+  wac_night_note_touch(); update_alarm(false); assert(brightness == 50);
+
+  /* A fresh sample extends the hold past the original deadline. Leave a
+   * normal update interval before the new boundary so the fade can step. */
+  fake_clock_advance(4000); wac_night_note_touch();
+  tick(1000); assert(brightness == 50);
+  tick(3750); assert(brightness == 50);
+  tick(250); assert(brightness == 49);
+
+  /* Alarm activity keeps Night boosted after touch expires; the first
+   * inactive update begins its gradual return. */
+  reset(); seed(1); config.night_brightness = 20; brightness = 20;
+  assert(wac_night_init(&config, NULL) == ESP_OK);
+  wac_night_start_backlight(); wac_night_note_touch(); tick(250);
+  assert(brightness == 50);
+  tick_alarm(5000, true); assert(brightness == 50);
+  tick_alarm(250, true); assert(brightness == 50);
+  tick_alarm(250, false); assert(brightness == 49);
+  tick_alarm(250, true); assert(brightness == 50);
+  wac_night_note_touch(); /* Dismissal itself can be a touch. */
+  tick(250); assert(brightness == 50);
+  tick(4750); assert(brightness == 49);
+  assert(fake_nvs_calls(FAKE_SET) == 0);
+
+  /* A Night setting at or above 50 keeps its usual fade and target. */
+  reset(); seed(1); config.night_brightness = 50; brightness = 20;
+  assert(wac_night_init(&config, NULL) == ESP_OK);
+  wac_night_start_backlight(); wac_night_note_touch(); tick_alarm(250, true);
+  assert(brightness == 20);
+  tick_alarm(250, true); assert(brightness == 25);
+  config.night_brightness = 60;
+  wac_night_note_touch();
+  for (unsigned i = 0; i < 7; ++i) tick_alarm(250, true);
+  assert(brightness == 60);
+
+  /* If startup brightness is already above 50, the boost target is reached
+   * with the normal five-point fade instead of an abrupt downward jump. */
+  reset(); seed(1); config.night_brightness = 20; brightness = 80;
+  assert(wac_night_init(&config, NULL) == ESP_OK);
+  wac_night_start_backlight(); wac_night_note_touch(); tick(250);
+  assert(brightness == 80);
+  tick(250); assert(brightness == 75);
+  for (unsigned i = 0; i < 4; ++i) tick(250);
+  assert(brightness == 55);
+  tick(250); assert(brightness == 50);
+
+  /* Switching to Day clears touch activity; returning to Night does not
+   * revive the old deadline. */
+  reset(); seed(1); config.night_brightness = 20; config.day_brightness = 40;
+  config.night_shift_mode = DEVICE_CONFIG_NIGHT_FIXED;
+  struct tm local_night = { .tm_year = 126, .tm_mon = 9, .tm_mday = 9,
+    .tm_hour = 23 };
+  clock_snapshot = (wac_time_snapshot_t){ .usable = true,
+    .utc_now = timegm(&local_night) };
+  brightness = 20;
+  assert(wac_night_init(&config, &clock_snapshot) == ESP_OK);
+  assert(wac_night_active());
+  wac_night_start_backlight(); wac_night_note_touch(); tick(250);
+  assert(brightness == 50);
+  /* Expiry begins a one-point return. The clock task can finish it on its
+   * 50 ms cadence, and a late call still advances by only one point. */
+  tick(4750); assert(brightness == 49);
+  assert(wac_night_boost_return_pending());
+  unsigned sets = brightness_sets;
+  fake_clock_advance(49);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 49 && brightness_sets == sets);
+  fake_clock_advance(1);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 48 && wac_night_boost_return_pending());
+  fake_clock_advance(50);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 47 && wac_night_boost_return_pending());
+  fake_clock_advance(50);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 46 && wac_night_boost_return_pending());
+  fake_clock_advance(10000);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 45 && wac_night_boost_return_pending());
+
+  /* A new touch cancels the return on the next scheduled step. */
+  wac_night_note_touch(); fake_clock_advance(50);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 50 && !wac_night_boost_return_pending());
+
+  /* Day clears the boost hold and returns through its ordinary five-point
+   * fade. Switching to Night later doesn't revive the old touch deadline. */
+  config.night_shift_mode = DEVICE_CONFIG_NIGHT_OFF;
+  tick_alarm(250, true); assert(!wac_night_active() && brightness == 45);
+  config.night_shift_mode = DEVICE_CONFIG_NIGHT_ALWAYS_ON;
+  update_alarm(false); assert(wac_night_active() && brightness == 45);
+
+  /* Finishing the 50-to-20 return clears the pending state. */
+  reset(); seed(1); config.night_brightness = 20; brightness = 20;
+  assert(wac_night_init(&config, NULL) == ESP_OK);
+  wac_night_start_backlight(); wac_night_note_touch(); tick(250);
+  assert(brightness == 50);
+  tick(4750); assert(brightness == 49);
+  assert(wac_night_boost_return_pending());
+  for (unsigned i = 0; i < 28; ++i) {
+    fake_clock_advance(50);
+    assert(wac_night_step_boost_return() == ESP_OK);
+  }
+  assert(brightness == 21 && wac_night_boost_return_pending());
+  fake_clock_advance(50);
+  assert(wac_night_step_boost_return() == ESP_OK);
+  assert(brightness == 20 && !wac_night_boost_return_pending());
+}
+static void day_transition_from_boost_checks(void)
+{
+  static const struct { bool alarm_active; bool returning; } cases[] = {
+    { true, false },  /* Ringing and snoozed supply the same input. */
+    { false, false }, /* Touch hold remains active. */
+    { false, true },  /* Touch hold expired and the return is in progress. */
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    reset(); seed(1);
+    struct tm before_dawn = { .tm_year = 126, .tm_mon = 9, .tm_mday = 10,
+      .tm_hour = 5, .tm_min = 59, .tm_sec = 59 };
+    clock_snapshot = (wac_time_snapshot_t){ .usable = true,
+      .utc_now = timegm(&before_dawn) };
+    brightness = config.night_brightness;
+    assert(wac_night_init(&config, &clock_snapshot) == ESP_OK);
+    assert(wac_night_active());
+    wac_night_start_backlight();
+    if (!cases[i].alarm_active) wac_night_note_touch();
+    tick_alarm(250, cases[i].alarm_active); assert(brightness == 50);
+    if (cases[i].returning) {
+      tick(4750); assert(brightness == 49 && wac_night_boost_return_pending());
+    }
+
+    ++clock_snapshot.utc_now;
+    tick_alarm(250, cases[i].alarm_active);
+    assert(!wac_night_active() && brightness > 50 && !wac_night_boost_return_pending());
+    for (unsigned step = 0; step < 6; ++step) tick_alarm(250, cases[i].alarm_active);
+    assert(brightness == 80);
+  }
+}
 static esp_err_t writer_result;
 static void *writer(void *unused)
 {
-  (void)unused; writer_result = wac_night_update(&config, NULL); return NULL;
+  (void)unused; writer_result = wac_night_update(&config, NULL, false); return NULL;
 }
 static void startup_storage_no_memory_checks(void)
 {
@@ -311,7 +469,7 @@ static solar_times_t events_on(int year, int month, int day)
 static bool at_instant(time_t instant)
 {
   clock_snapshot = (wac_time_snapshot_t){ .usable = true, .utc_now = instant };
-  assert(wac_night_update(&config, &clock_snapshot) == ESP_OK);
+  assert(wac_night_update(&config, &clock_snapshot, false) == ESP_OK);
   return wac_night_active();
 }
 static solar_times_t copied_solar(void)
@@ -523,7 +681,7 @@ static void solar_polar_transition_checks(void)
 
 static void *solar_writer(void *unused)
 {
-  (void)unused; writer_result = wac_night_update(&config, &clock_snapshot); return NULL;
+  (void)unused; writer_result = wac_night_update(&config, &clock_snapshot, false); return NULL;
 }
 static void solar_copy_during_io_checks(void)
 {
@@ -554,9 +712,10 @@ int main(void)
 {
   assert(setenv("TZ", "UTC0", 1) == 0); tzset();
   fixed_schedule_checks(); startup_and_retention_checks(); persistence_checks();
-  brightness_checks(); startup_storage_no_memory_checks(); published_read_checks();
+  brightness_checks(); brightness_boost_checks(); day_transition_from_boost_checks();
+  startup_storage_no_memory_checks(); published_read_checks();
   solar_boundary_checks(); solar_calendar_and_copy_checks(); solar_unavailable_checks();
   solar_polar_transition_checks(); solar_copy_during_io_checks();
-  puts("Production Night Shift checks passed: fixed/solar boundaries, calendar changes, unavailable retention, raw solar copies, operating-record failures, gradual brightness, and reads during pending I/O.");
+  puts("Production Night Shift checks passed: fixed/solar boundaries, calendar changes, unavailable retention, raw solar copies, operating-record failures, gradual and touch/alarm brightness, and reads during pending I/O.");
   return 0;
 }

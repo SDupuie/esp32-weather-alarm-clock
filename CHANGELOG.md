@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## [1.2.0] - 2026-11-14
+
+**Night Shift brightness boost**
+
+### Features
+
+- During Night Shift, touch the screen to raise brightness to 50% if your saved Night brightness is lower. The screen starts fading back five seconds after the last touch.
+- Keep the boost while an alarm rings or is snoozed. After dismissal, the screen fades back once any remaining touch time ends.
+
+### Changed
+
+- Document Orbit case mounting hardware.
+
+See the [user guide](README.md) for current features and source credits. Product behavior is defined in [the architecture](docs/architecture.md).
+
 ## [1.1.0] - 2026-10-25
 
 **Clock controls, screen timers and display refinements**

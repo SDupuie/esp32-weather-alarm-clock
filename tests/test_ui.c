@@ -650,12 +650,15 @@ static void menu_switch(const char *title, bool on, bool night)
 #include <string.h>
 
 #define ESP_LOGE(tag, ...) do { (void)(tag); if (0) printf(__VA_ARGS__); } while (0)
+static unsigned touch_notifications;
+void wac_night_note_touch(void) { ++touch_notifications; }
 #include "touch_startup.inc"
 
 /* Controlled read results model the retained GT911 cache. They do not model
  * the board's I2C interrupt ordering or establish physical recovery. */
 static esp_lcd_touch_t touch = {.data.lock = portMUX_INITIALIZER_UNLOCKED};
 static esp_err_t read_result = ESP_OK;
+static esp_err_t get_result = ESP_OK;
 static unsigned reads, data_gets;
 static lv_display_t *display;
 static lv_indev_t *pointer;
@@ -677,7 +680,7 @@ esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t handle,
   *count = touch.data.points < maximum ? touch.data.points : maximum;
   memcpy(points, touch.data.coords, *count * sizeof(*points));
   portEXIT_CRITICAL(&touch.data.lock);
-  return ESP_OK;
+  return get_result;
 }
 
 static void read_pointer(lv_indev_t *input, lv_indev_data_t *data)
@@ -723,11 +726,17 @@ static void test_read_results(void)
   memcpy(touch.data.coords, expected, sizeof(expected));
   assert(read_touch(&touch, points, &count, 2, NULL) == ESP_OK);
   assert(count == 2 && touch.data.points == 2 && !memcmp(points, expected, sizeof(expected)));
+  assert(touch_notifications == 1);
   /* No new data keeps a held touch, as it does in the retained driver. */
   assert(read_touch(&touch, points, &count, 2, NULL) == ESP_OK);
   assert(count == 2 && touch.data.points == 2 && !memcmp(points, expected, sizeof(expected)));
   assert(read_touch(&touch, points, &count, 1, NULL) == ESP_OK && count == 1);
   assert(touch.data.points == 2 && !memcmp(points, expected, sizeof(*points)));
+  assert(touch_notifications == 3);
+  get_result = ESP_FAIL;
+  assert(read_touch(&touch, points, &count, 2, NULL) == ESP_FAIL);
+  assert(touch_notifications == 3);
+  get_result = ESP_OK;
   const esp_err_t errors[] = {ESP_FAIL, ESP_ERR_TIMEOUT, ESP_ERR_INVALID_STATE,
     ESP_ERR_INVALID_ARG, ESP_ERR_NO_MEM, ESP_ERR_INVALID_RESPONSE, -129};
   for (unsigned i = 0; i < sizeof(errors) / sizeof(*errors); ++i) {
@@ -741,6 +750,7 @@ static void test_read_results(void)
     read_result = ESP_OK;
     assert(read_touch(&touch, points, &count, 2, NULL) == ESP_OK && count == 0);
     assert(touch.data.points == 0); /* A not-ready poll cannot replay old points. */
+    assert(touch_notifications == 3);
   }
 }
 

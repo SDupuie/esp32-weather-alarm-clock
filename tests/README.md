@@ -97,7 +97,7 @@ Audio verification limits:
 
 `test_night` combines the production owner and solar calculator. It checks all modes, equal/overnight fixed endpoints, solar boundaries and signed offsets, short-night removal, daylight-saving/local-date/location/timezone changes and backward corrections. Missing time/location/events check startup fallback and running appearance retention. Copied Settings events stay raw and independent of mode/offset. Storage substitutes check appearance-only operating writes, failures/restarts and pending readers; brightness substitutes check readiness, fade steps, delayed/changed targets and retry from the last successful level.
 
-Source review and firmware compilation cover startup/task integration; native checks do not execute the full startup/task or establish physical solar transitions, brightness/fades or populated Settings on the panel.
+Controlled touch and alarm activity check the temporary 50% boost, the five-second deadline, and the interaction between touch and alarm holds. The scheduled switch to a brighter Day setting is checked during an alarm hold, a touch hold, and the fade back to Night brightness. Return checks advance the backlight at 50 ms intervals, including a delayed step and a new touch during the fade. Source review and firmware compilation cover scheduling those steps between the regular clock updates. Native checks do not execute the full startup/task or establish physical solar transitions, brightness/fades or populated Settings on the panel.
 
 ### Connectivity
 
@@ -174,7 +174,7 @@ These are LVGL object/event checks, not actual alarm/task timing, physical taps,
 
 ### Touchscreen recovery
 
-`test_touch` extracts the actual private read callback from `main.c`, using the installed touch header and real LVGL. Hardware-read substitutes check every returned error (including `ESP_ERR_INVALID_STATE`), zero points, failure-only cached-point clearing and fresh-sample recovery. An interrupted real LVGL button press must cancel without clicking, then accept later clicks; successful held samples retain their behavior.
+`test_touch` extracts the actual private read callback from `main.c`, using the installed touch header and real LVGL. Hardware-read substitutes check every returned error (including `ESP_ERR_INVALID_STATE`), zero points, failure-only cached-point clearing and fresh-sample recovery. Successful contact readings, including held samples, notify Night Shift. Empty and failed readings do not. An interrupted real LVGL button press must cancel without clicking, then accept later clicks.
 
 The BSP owns startup; source review and firmware compilation cover callback installation under the initial display lock. These checks do not reproduce the board's I2C interrupt sequence, run BSP tasks or establish physical gestures and shared-bus recovery. The BSP's unlimited touch wait is unchanged: a read that never returns cannot be recovered by this callback.
 

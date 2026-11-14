@@ -14,18 +14,24 @@
 
 #define NIGHT_NAMESPACE "wac_night"
 #define NIGHT_EFFECTIVE_KEY "effective"
-#define FADE_POINT_US 50000
+#define FADE_POINT_US (WAC_NIGHT_FADE_STEP_MS * 1000)
 #define FADE_MAX_STEP 5
+#define NIGHT_BOOST_BRIGHTNESS 50
+#define NIGHT_TOUCH_HOLD_US 5000000
 
 /* Only these copied values are shared. All other state belongs to the single
  * clock-control writer; no lock is held across NVS or backlight calls. */
 static portMUX_TYPE s_copy_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_night;
 static bool s_backlight_ready;
+static bool s_boost_eligible;
+static int64_t s_touch_boost_until_us;
 static bool s_initialized;
 static bool s_fade_started;
 static int s_brightness;
 static int64_t s_fade_step_us;
+static bool s_boost_reached;
+static int s_boost_return_target; /* Zero while there is no return to step. */
 static solar_times_t s_published_solar;
 /* Private to the clock-control writer. Calendar noons, rather than 24-hour
  * increments, keep the adjacent local dates correct across clock changes. */
@@ -160,13 +166,6 @@ static bool select_appearance(const device_config_t *config,
   return now_minutes >= start || now_minutes < end;
 }
 
-static void publish_appearance(bool night)
-{
-  portENTER_CRITICAL(&s_copy_lock);
-  s_night = night;
-  portEXIT_CRITICAL(&s_copy_lock);
-}
-
 static esp_err_t save_appearance(bool night)
 {
   nvs_handle_t handle;
@@ -204,8 +203,12 @@ esp_err_t wac_night_init(const device_config_t *config, const wac_time_snapshot_
   portENTER_CRITICAL(&s_copy_lock);
   s_night = selected;
   s_backlight_ready = false;
+  s_boost_eligible = selected && config->night_brightness < NIGHT_BOOST_BRIGHTNESS;
+  s_touch_boost_until_us = 0;
   portEXIT_CRITICAL(&s_copy_lock);
   s_fade_started = false;
+  s_boost_reached = false;
+  s_boost_return_target = 0;
   s_initialized = true;
   /* Do not overwrite a record whose actual read failed. Its error is returned.
    * The live selection still applies for this run. */
@@ -236,7 +239,15 @@ void wac_night_start_backlight(void)
   portEXIT_CRITICAL(&s_copy_lock);
 }
 
-static esp_err_t advance_backlight(int target)
+void wac_night_note_touch(void)
+{
+  int64_t until = esp_timer_get_time() + NIGHT_TOUCH_HOLD_US;
+  portENTER_CRITICAL(&s_copy_lock);
+  if (s_boost_eligible) s_touch_boost_until_us = until;
+  portEXIT_CRITICAL(&s_copy_lock);
+}
+
+static esp_err_t advance_backlight(int target, bool boost, int max_step)
 {
   portENTER_CRITICAL(&s_copy_lock);
   bool ready = s_backlight_ready;
@@ -248,24 +259,28 @@ static esp_err_t advance_backlight(int target)
     s_brightness = bsp_display_brightness_get();
     s_fade_step_us = now;
     s_fade_started = true;
-    return ESP_OK;
+    if (!boost) return ESP_OK;
   }
   if (s_brightness == target) {
     s_fade_step_us = now;
     return ESP_OK;
   }
   int64_t elapsed_steps = (now - s_fade_step_us) / FADE_POINT_US;
-  if (elapsed_steps <= 0) return ESP_OK;
-  /* A delayed update must not catch up with one abrupt brightness jump. */
-  int step = elapsed_steps > FADE_MAX_STEP ? FADE_MAX_STEP : (int) elapsed_steps;
-  int next = s_brightness < target ? s_brightness + step : s_brightness - step;
-  if ((s_brightness < target && next > target)
-      || (s_brightness > target && next < target)) next = target;
+  int next = target;
+  int step = 0;
+  if (!boost || s_brightness > target) {
+    if (elapsed_steps <= 0) return ESP_OK;
+    /* A delayed fade must not catch up with one abrupt brightness jump. */
+    step = elapsed_steps > max_step ? max_step : (int) elapsed_steps;
+    next = s_brightness < target ? s_brightness + step : s_brightness - step;
+    if ((s_brightness < target && next > target)
+        || (s_brightness > target && next < target)) next = target;
+  }
   esp_err_t err = bsp_display_brightness_set(next);
   /* BSP updates its cached value before checking LEDC errors. Keep our last
    * successful level so a failed step is not mistaken for completed hardware. */
   if (err == ESP_OK) s_brightness = next;
-  if (err != ESP_OK || elapsed_steps > FADE_MAX_STEP || next == target) {
+  if (err != ESP_OK || elapsed_steps > max_step || next == target) {
     s_fade_step_us = now;
   } else {
     s_fade_step_us += step * FADE_POINT_US;
@@ -273,19 +288,57 @@ static esp_err_t advance_backlight(int target)
   return err;
 }
 
-esp_err_t wac_night_update(const device_config_t *config, const wac_time_snapshot_t *clock)
+bool wac_night_boost_return_pending(void)
+{
+  return s_boost_return_target != 0;
+}
+
+esp_err_t wac_night_step_boost_return(void)
+{
+  if (!wac_night_boost_return_pending()) return ESP_OK;
+
+  int64_t now = esp_timer_get_time();
+  portENTER_CRITICAL(&s_copy_lock);
+  bool touched = now < s_touch_boost_until_us;
+  portEXIT_CRITICAL(&s_copy_lock);
+
+  int target = touched ? NIGHT_BOOST_BRIGHTNESS : s_boost_return_target;
+  esp_err_t err = advance_backlight(target, touched, 1);
+  if (err == ESP_OK && s_brightness == target) {
+    s_boost_return_target = 0;
+    s_boost_reached = touched;
+  }
+  return err;
+}
+
+esp_err_t wac_night_update(const device_config_t *config, const wac_time_snapshot_t *clock,
+                          bool alarm_active)
 {
   if (config == NULL) return ESP_ERR_INVALID_ARG;
   if (!s_initialized) return ESP_ERR_INVALID_STATE;
   update_solar(config, clock);
   bool previous = wac_night_active();
   bool selected = select_appearance(config, clock, previous);
-  esp_err_t err = ESP_OK;
-  if (selected != previous) {
-    publish_appearance(selected);
-    err = save_appearance(selected);
-  }
+  int64_t now = esp_timer_get_time();
+  bool eligible = selected && config->night_brightness < NIGHT_BOOST_BRIGHTNESS;
+  portENTER_CRITICAL(&s_copy_lock);
+  s_night = selected;
+  s_boost_eligible = eligible;
+  if (!eligible) s_touch_boost_until_us = 0;
+  bool boost = eligible && (alarm_active || now < s_touch_boost_until_us);
+  portEXIT_CRITICAL(&s_copy_lock);
+
+  esp_err_t err = selected != previous ? save_appearance(selected) : ESP_OK;
   int target = selected ? config->night_brightness : config->day_brightness;
-  esp_err_t fade_err = advance_backlight(target);
+  esp_err_t fade_err;
+  if (eligible && !boost && s_boost_reached && s_brightness > target) {
+    s_boost_return_target = target;
+    fade_err = wac_night_step_boost_return();
+  } else {
+    s_boost_return_target = 0;
+    if (boost) target = NIGHT_BOOST_BRIGHTNESS;
+    fade_err = advance_backlight(target, boost, FADE_MAX_STEP);
+    s_boost_reached = boost && s_fade_started && s_brightness == NIGHT_BOOST_BRIGHTNESS;
+  }
   return err != ESP_OK ? err : fade_err;
 }

@@ -85,7 +85,9 @@ static esp_err_t read_touch(esp_lcd_touch_handle_t touch,
     ESP_LOGE(TAG, "Touch read failed: %s", esp_err_to_name(err));
     return err;
   }
-  return esp_lcd_touch_get_data(touch, points, point_count, max_points);
+  err = esp_lcd_touch_get_data(touch, points, point_count, max_points);
+  if (err == ESP_OK && *point_count > 0) wac_night_note_touch();
+  return err;
 }
 
 static void log_device_clock(const char *context)
@@ -218,6 +220,8 @@ static bool take_alarm_result(clock_alarm_result_t *out)
 static void clock_control_task(void *arg)
 {
   (void) arg;
+  const TickType_t clock_period = pdMS_TO_TICKS(250);
+  const TickType_t fade_period = pdMS_TO_TICKS(WAC_NIGHT_FADE_STEP_MS);
   esp_err_t last_alarm_error = ESP_OK;
   esp_err_t last_rtc_error = ESP_OK;
   esp_err_t last_night_error = ESP_OK;
@@ -243,6 +247,7 @@ static void clock_control_task(void *arg)
     }
     /* Due alarms take priority over optional RTC correction and backlight work.
      * Newly accepted network time is used on the next 250 ms iteration. */
+    bool alarm_active = false;
     if (have_config) {
       esp_err_t error = wac_alarm_update(&config, &clock);
       if (error != ESP_OK && error != last_alarm_error) {
@@ -251,6 +256,7 @@ static void clock_control_task(void *arg)
       last_alarm_error = error;
       wac_alarm_snapshot_t alarm;
       wac_alarm_copy(&alarm);
+      alarm_active = alarm.phase == WAC_ALARM_RINGING || alarm.phase == WAC_ALARM_SNOOZED;
       time_t missed = alarm.missed.valid ? alarm.missed.utc : 0;
       if (alarm.phase != last_alarm_phase || missed != last_missed_alarm) {
         static const char *phases[] = { "idle", "ringing", "snoozed" };
@@ -271,14 +277,32 @@ static void clock_control_task(void *arg)
       }
       last_rtc_error = clock.rtc_error;
     }
+    bool step_fade = false;
     if (have_config) {
-      esp_err_t error = wac_night_update(&config, &clock);
+      esp_err_t error = wac_night_update(&config, &clock, alarm_active);
       if (error != ESP_OK && error != last_night_error) {
         ESP_LOGW(TAG, "Night Shift storage or backlight operation failed: %s", esp_err_to_name(error));
       }
       last_night_error = error;
+      step_fade = error == ESP_OK;
     }
-    vTaskDelay(pdMS_TO_TICKS(250));
+
+    /* Use part of the ordinary wait for smaller backlight steps. Keep the
+     * next alarm and time update due on the original schedule. */
+    TickType_t wait_started = xTaskGetTickCount();
+    TickType_t fade_tick = wait_started;
+    while (step_fade && wac_night_boost_return_pending()
+           && (TickType_t)(fade_tick - wait_started) + fade_period < clock_period) {
+      (void) xTaskDelayUntil(&fade_tick, fade_period);
+      if ((TickType_t)(xTaskGetTickCount() - wait_started) >= clock_period) break;
+      esp_err_t error = wac_night_step_boost_return();
+      if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Night Shift backlight operation failed: %s", esp_err_to_name(error));
+        last_night_error = error;
+        break;
+      }
+    }
+    (void) xTaskDelayUntil(&wait_started, clock_period);
   }
 }
 
