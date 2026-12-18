@@ -151,7 +151,7 @@ Choose [Install from Chrome](#install-from-chrome) to use the prepared firmware,
 
 ### Install from Chrome
 
-Use **Google Chrome on a Windows, Mac, Linux or ChromeOS computer**. This method installs the firmware and all nine Sound Machine recordings without building the project.
+Use **Google Chrome on a Windows, Mac, Linux or ChromeOS computer**. The installer automatically selects the firmware for ESP32-P4 chip revision 1.x or 3.x and includes all nine Sound Machine recordings. You don't need to know the revision in advance.
 
 1. Connect the Waveshare board's **USB** Type-C port to the computer with a **USB-C data cable**. Use the USB port rather than **USB TO UART**. Close any other application or browser tab connected to the board's USB port.
 2. In Chrome, open the [ESP32 Weather Alarm Clock installer](https://sdupuie.github.io/esp32-weather-alarm-clock/).
@@ -164,10 +164,12 @@ Use **Google Chrome on a Windows, Mac, Linux or ChromeOS computer**. This method
    | Linux | `USB JTAG/serial debug unit (ttyACM0)` |
 
    The numbers in parentheses will vary; the device name identifies the board. Windows may use **USB Serial Device** as shown above. If you are unsure which entry is the board, unplug and reconnect it and look for the entry that disappears and reappears. Select that entry and click **Connect** to confirm.
-4. Choose **Install ESP32 Weather Alarm Clock**.
-5. Leave **Erase device unchecked** to keep your Wi-Fi, weather API key and other saved settings. Check it only if you intend to delete all saved data and start over. Click **Next**, then confirm installation.
-6. Keep the USB cable connected and the Chrome tab open until installation finishes. The board restarts automatically afterward.
-7. Close the installer when finished. If you opened **Logs & Console**, use **Back**, then close the connection dialog to release the USB port.
+4. Leave **Erase device** unchecked to keep Wi-Fi, weather API keys and other settings. Select it only to start over.
+5. Click **Install**. Check the detected chip revision and firmware version, then choose **Install firmware**. If the installer cannot identify a supported chip, it stops before writing.
+6. Keep the cable connected, the tab visible and your computer awake until installation finishes. The board restarts automatically.
+7. If you opened **Logs & Console**, choose **Stop logs** before disconnecting.
+
+If the board lights up but disappears from the port list, move the cable to **USB TO UART**, the USB-C socket closest to the corner. Choose the new port in Chrome (it may appear as **USB Single Serial**) and repeat the installation. This connection works independently of the clock application.
 
 If Chrome cannot open the serial port on Linux, follow [USB access on Linux](docs/build.md#usb-access-on-linux).
 
@@ -337,7 +339,7 @@ Swipe down from the clock to open settings. Saved preferences stay on the device
 
 Tap a text field to open the keyboard. The active input stays visible above it; Done or Close returns to the menu with your unsaved text. Passwords and API keys are masked. Weather Location accepts `City, State`, optionally followed by a country code, such as `Cincinnati,OH,US`. For a city and country without a state, use `Paris,FR`.
 
-Alarm Time and Fixed Schedule minute arrows move in five-minute steps and change the hour when minutes wrap. Opening an editor leaves its saved time unchanged. Alarm volume, Sound Machine volume and Day/Night brightness sliders adjust in 5% steps. Brightness ranges from 20–100%.
+Alarm Time and Fixed Schedule minute arrows move in five-minute steps and change the hour when minutes wrap. Opening an editor leaves its saved time unchanged. Alarm volume, Sound Machine volume and Day/Night brightness sliders adjust in 5% steps. Brightness ranges from 0–100%. **0% keeps the screen lit** at the lowest setting for your board. New clocks default to 80% Day and 10% Night. After an update, saved percentages stay the same but may look brighter. To get the dimmest setting, select 0% and save.
 
 **Low Day brightness:** The screen can be hard to read in bright light. Lower Day brightness in small steps and check that you can still read the screen after each save.
 

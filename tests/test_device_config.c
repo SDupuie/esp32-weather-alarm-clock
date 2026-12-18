@@ -100,7 +100,7 @@ static void test_defaults_and_read_only_copies(void)
   assert(value.night_shift_mode == DEVICE_CONFIG_NIGHT_OFF);
   assert(!strcmp(value.night_shift_start, "22:00") && !strcmp(value.night_shift_end, "06:00"));
   assert(value.night_sunset_offset_minutes == 0 && value.night_sunrise_offset_minutes == 0);
-  assert(value.day_brightness == 80 && value.night_brightness == 30);
+  assert(value.day_brightness == 80 && value.night_brightness == 10);
   assert(value.sound_machine_sound == DEVICE_CONFIG_SOUND_MACHINE_RAIN);
   assert(value.sound_machine_volume == 30 && value.sound_machine_timer_minutes == 30);
   assert(fake_nvs_calls(FAKE_SET) == fake_nvs_key_count());
@@ -154,8 +154,6 @@ static void test_validation(void)
   INVALID(strcpy(bad.night_shift_end, "6:00"));
   INVALID(bad.night_sunset_offset_minutes = 125);
   INVALID(bad.night_sunrise_offset_minutes = 7);
-  INVALID(bad.day_brightness = 19);
-  INVALID(bad.night_brightness = 19);
   INVALID(bad.day_brightness = 101);
   INVALID(bad.night_brightness = 101);
   INVALID(strcpy(bad.location, "Cincinnati"));
@@ -177,14 +175,14 @@ static void test_validation(void)
   strcpy(bad.latitude, "0");
   strcpy(bad.longitude, "0");
   strcpy(bad.timezone, "Etc/UTC");
-  bad.day_brightness = 20;
+  bad.day_brightness = 0;
   bad.night_brightness = 100;
   bad.night_sunset_offset_minutes = -120;
   bad.night_sunrise_offset_minutes = 120;
   strcpy(bad.night_shift_end, bad.night_shift_start);
   assert(device_config_validate(&bad) == ESP_OK);
   bad.day_brightness = 100;
-  bad.night_brightness = 20;
+  bad.night_brightness = 0;
   assert(device_config_validate(&bad) == ESP_OK);
   assert(device_config_validate(NULL) == ESP_ERR_INVALID_ARG);
   device_config_t empty = fresh();
@@ -295,9 +293,7 @@ static void test_display_invalid_choices_and_retry(void)
 } while (0)
   REJECT_DISPLAY(strcpy(draft.default_clock_face, "calendar"));
   REJECT_DISPLAY(strcpy(draft.time_format, "13"));
-  REJECT_DISPLAY(draft.day_brightness = 19);
   REJECT_DISPLAY(draft.day_brightness = 101);
-  REJECT_DISPLAY(draft.night_brightness = 19);
   REJECT_DISPLAY(draft.night_brightness = 101);
 #undef REJECT_DISPLAY
   device_config_t applied = current();
@@ -486,7 +482,7 @@ static void test_startup_failures_and_missing_keys(void)
   fake_nvs_clear_activity();
   assert(device_config_init() == ESP_OK);
   after = current();
-  assert(!strcmp(after.room_name, "Bedroom") && after.night_brightness == 30);
+  assert(!strcmp(after.room_name, "Bedroom") && after.night_brightness == 10);
   assert(fake_nvs_calls(FAKE_SET) == 1);
   before = after;
   fake_nvs_put_u8("alarm_enabled", 2);
@@ -497,7 +493,7 @@ static void test_startup_failures_and_missing_keys(void)
   assert(fake_nvs_calls(FAKE_SET) == 0);
 }
 
-static void test_loaded_brightness_minimum(void)
+static void test_loaded_brightness_range(void)
 {
   device_config_t base = fresh(), draft = device_edit(base);
   assert(device_config_save_device(&base, &draft) == ESP_OK);
@@ -510,19 +506,17 @@ static void test_loaded_brightness_minimum(void)
   base = current();
   unsigned keys = fake_nvs_key_count();
   const uint8_t day[] = {0, 15, 19, 20, 100};
-  const uint8_t night[] = {5, 10, 19, 100, 20};
+  const uint8_t night[] = {5, 10, 19, 100, 0};
   unsigned reads = 0;
   for (unsigned i = 0; i < sizeof(day) / sizeof(day[0]); ++i) {
-    /* Controlled stored values exercise both fields below the new limit
-     * and values at the valid endpoints. */
     fake_nvs_put_u8("day_brightness", day[i]);
     fake_nvs_put_u8("night_bright", night[i]);
     fake_nvs_clear_activity();
     assert(device_config_init() == ESP_OK);
     reads = fake_nvs_calls(FAKE_READ);
     device_config_t expected = base;
-    expected.day_brightness = day[i] < 20 ? 20 : day[i];
-    expected.night_brightness = night[i] < 20 ? 20 : night[i];
+    expected.day_brightness = day[i];
+    expected.night_brightness = night[i];
     device_config_t applied = current();
     assert_same(&expected, &applied);
     assert(fake_nvs_key_count() == keys);
@@ -558,24 +552,14 @@ static void test_loaded_brightness_minimum(void)
 
 static void test_brightness_save_limits(void)
 {
-  device_config_t base = fresh(), draft = base;
-  fake_nvs_clear_activity();
-  draft.day_brightness = 19;
-  assert(device_config_save_display(&base, &draft) == ESP_ERR_INVALID_ARG);
-  draft = base;
-  draft.night_brightness = 19;
-  assert(device_config_save_display(&base, &draft) == ESP_ERR_INVALID_ARG);
-  device_config_t applied = current();
-  assert_same(&base, &applied);
-  assert(fake_nvs_calls(FAKE_SET) == 0 && fake_nvs_calls(FAKE_COMMIT) == 0);
-  const uint8_t endpoints[] = {20, 100};
+  fresh();
+  const uint8_t endpoints[] = {0, 100};
   for (unsigned i = 0; i < sizeof(endpoints) / sizeof(endpoints[0]); ++i) {
-    base = current();
-    draft = base;
+    device_config_t base = current(), draft = base;
     draft.day_brightness = draft.night_brightness = endpoints[i];
     assert(device_config_save_display(&base, &draft) == ESP_OK);
     assert(device_config_init() == ESP_OK);
-    applied = current();
+    device_config_t applied = current();
     assert(applied.day_brightness == endpoints[i]
            && applied.night_brightness == endpoints[i]);
   }
@@ -1223,7 +1207,7 @@ int main(void)
   test_save_failures(device_config_save_alarm, alarm_edit);
   test_save_failures(device_config_save_sound_machine, sound_machine_edit);
   test_startup_failures_and_missing_keys();
-  test_loaded_brightness_minimum();
+  test_loaded_brightness_range();
   test_brightness_save_limits();
   test_shared_identity_partial_saves();
   test_unchanged_saves_write_only_selected_group();

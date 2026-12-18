@@ -1,34 +1,58 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# -----------------------------------------------------------------------------
-# Activate ESP-IDF first, as documented in docs/build.md.
-# Builds the ESP32-P4 firmware and copies the release artifacts into docs/,
-# which GitHub Pages serves as the browser-flashing page
-# (https://sdupuie.github.io/esp32-weather-alarm-clock/). Run this after any
-# firmware change you want end users to be able to install via that page --
-# it is NOT run automatically, so the hosted page only ever has whatever was
-# last copied here.
-#
-# Before a versioned build, align PROJECT_VER in CMakeLists.txt with the
-# version in docs/firmware/manifest.json. This script does not choose a
-# version or publish the installation page.
-# -----------------------------------------------------------------------------
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+require_idf
+cd "$PROJECT_DIR"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-DOCS_FIRMWARE_DIR="$PROJECT_DIR/docs/firmware"
+for rev in 1 3; do
+  idf.py -B "build-rev$rev" -D IDF_TARGET=esp32p4 -D CLOCK_P4_REV="$rev" build
+done
 
-echo "Building firmware..."
-"$SCRIPT_DIR/build.sh"
+# Package exactly the images and offsets ESP-IDF uses for a wired install.
+python - <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import shutil
 
-mkdir -p "$DOCS_FIRMWARE_DIR"
-cp "$PROJECT_DIR/build/bootloader/bootloader.bin" "$DOCS_FIRMWARE_DIR/bootloader.bin"
-cp "$PROJECT_DIR/build/partition_table/partition-table.bin" "$DOCS_FIRMWARE_DIR/partition-table.bin"
-cp "$PROJECT_DIR/build/round_weather_display_esp32_p4.bin" "$DOCS_FIRMWARE_DIR/app.bin"
-cp "$PROJECT_DIR/build/storage.bin" "$DOCS_FIRMWARE_DIR/storage.bin"
+destination = Path("docs/firmware")
+files = {}
+variants = []
+versions = set()
+for major in (1, 3):
+    build = Path(f"build-rev{major}")
+    versions.add(json.loads((build / "project_description.json").read_text())["project_version"])
+    flash = json.loads((build / "flasher_args.json").read_text())
+    parts = []
+    for key in ("bootloader", "partition-table", "app", "storage"):
+        source = build / flash[key]["file"]
+        offset = int(flash[key]["offset"], 0)
+        name = f"{key}.bin"
+        if key in ("bootloader", "app"):
+            with source.open("rb") as image:
+                header = image.read(19)
+            # ESP-IDF image header: magic, P4 chip ID, minimum and maximum revision.
+            if (header[0] != 0xE9 or int.from_bytes(header[12:14], "little") != 18
+                    or int.from_bytes(header[15:17], "little") != major * 100
+                    or int.from_bytes(header[17:19], "little") != major * 100 + 99):
+                raise SystemExit(f"Unexpected ESP32-P4 revision range in {source}")
+            if major == 3:
+                name = f"{key}-rev3.bin"
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        part = {"path": name, "offset": offset, "sha256": digest}
+        if name in files and files[name][1] != part:
+            raise SystemExit(f"The two builds disagree on shared image {name}")
+        files[name] = (source, part)
+        parts.append(part)
+    variants.append({"chipFamily": "ESP32-P4", "revisionMajor": major, "parts": parts})
 
-echo ""
-echo "Copied release artifacts to $DOCS_FIRMWARE_DIR"
-echo "Check that the installer manifest and compiled firmware versions match."
-echo "The installation page has not been published."
+if len(versions) != 1:
+    raise SystemExit("The two builds have different firmware versions")
+manifest = {"name": "ESP32 Weather Alarm Clock", "version": versions.pop(), "variants": variants}
+destination.mkdir(exist_ok=True)
+for name, (source, _) in files.items():
+    shutil.copyfile(source, destination / name)
+(destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+print(f"Prepared both firmware variants in {destination}. Nothing was published or flashed.")
+PY

@@ -1608,7 +1608,7 @@ static void test_settings_foundation(void)
     assert(view == WAC_SETTINGS_DISPLAY);
     menu_heading("Display", night);
     menu_row("Home Screen", "Digital", 212, false, night);
-    menu_row("Brightness", "Day 80% · Night 30%", 320, true, night);
+    menu_row("Brightness", "Day 80% · Night 10%", 320, true, night);
     menu_row("Time Format", "12-Hour", 428, false, night);
     menu_row("Leading Zero", "Off", 536, false, night);
     menu_switch("Leading Zero", false, night);
@@ -3715,7 +3715,7 @@ static void test_nested_done_and_cancel(void)
 
 static void test_brightness_limits_and_cancel(void)
 {
-  const int endpoints[] = {20, 100};
+  const int endpoints[] = {0, 100};
   for (unsigned endpoint = 0; endpoint < 2; ++endpoint) {
     fresh_editor();
     click("Display Settings");
@@ -3730,10 +3730,10 @@ static void test_brightness_limits_and_cancel(void)
       operation_label(index ? "Night Brightness" : "Day Brightness", 150, top, 350,
                       &lv_font_montserrat_32, false, night);
       lv_obj_t *value_label = box_label(510, top, 140);
-      assert(!strcmp(lv_label_get_text(value_label), index ? "30%" : "80%"));
+      assert(!strcmp(lv_label_get_text(value_label), index ? "10%" : "80%"));
       unsigned slider_index = index;
       lv_obj_t *slider = find_type(lv_screen_active(), &lv_slider_class, &slider_index);
-      assert(slider && lv_slider_get_min_value(slider) == 4
+      assert(slider && lv_slider_get_min_value(slider) == 0
              && lv_slider_get_max_value(slider) == 20);
       slider_geometry(slider, 175, top + 88, night);
       slider_pointer_endpoint(slider, endpoint != 0);
@@ -3746,16 +3746,16 @@ static void test_brightness_limits_and_cancel(void)
       assert(lv_slider_get_value(slider) * 5 == endpoints[endpoint]);
       uint32_t key = endpoint ? LV_KEY_LEFT : LV_KEY_RIGHT;
       lv_obj_send_event(slider, LV_EVENT_KEY, &key);
-      assert(lv_slider_get_value(slider) * 5 == (endpoint ? 95 : 25));
-      assert(!strcmp(lv_label_get_text(value_label), endpoint ? "95%" : "25%"));
+      assert(lv_slider_get_value(slider) * 5 == (endpoint ? 95 : 5));
+      assert(!strcmp(lv_label_get_text(value_label), endpoint ? "95%" : "5%"));
       key = endpoint ? LV_KEY_RIGHT : LV_KEY_LEFT;
       lv_obj_send_event(slider, LV_EVENT_KEY, &key);
       assert(lv_slider_get_value(slider) * 5 == endpoints[endpoint]);
-      lv_slider_set_value(slider, endpoint == 0 ? 3 : 21, LV_ANIM_OFF);
+      lv_slider_set_value(slider, endpoint == 0 ? -1 : 21, LV_ANIM_OFF);
       assert(lv_slider_get_value(slider) * 5 == endpoints[endpoint]);
       lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, NULL);
       assert(box_label(510, top, 140) == value_label);
-      assert(!strcmp(lv_label_get_text(value_label), endpoint ? "100%" : "20%"));
+      assert(!strcmp(lv_label_get_text(value_label), endpoint ? "100%" : "0%"));
     }
     assert(fake_nvs_calls(FAKE_SET) == 0 && task_count == 0);
     click("Done");
@@ -3765,14 +3765,14 @@ static void test_brightness_limits_and_cancel(void)
              endpoints[endpoint], endpoints[endpoint]);
     menu_row("Brightness", value, 320, true, night);
     click("Brightness");
-    assert(!strcmp(lv_label_get_text(box_label(510, 224, 140)), endpoint ? "100%" : "20%"));
-    assert(!strcmp(lv_label_get_text(box_label(510, 412, 140)), endpoint ? "100%" : "20%"));
+    assert(!strcmp(lv_label_get_text(box_label(510, 224, 140)), endpoint ? "100%" : "0%"));
+    assert(!strcmp(lv_label_get_text(box_label(510, 412, 140)), endpoint ? "100%" : "0%"));
     header_back();
     assert(view == WAC_SETTINGS_DISPLAY);
     menu_row("Brightness", value, 320, true, night);
     click("Cancel");
     device_config_t applied = current();
-    assert(applied.day_brightness == 80 && applied.night_brightness == 30);
+    assert(applied.day_brightness == 80 && applied.night_brightness == 10);
     assert(fake_nvs_calls(FAKE_SET) == 0 && task_count == 0);
     click("Display Settings"); click("Brightness");
     for (unsigned index = 0; index < 2; ++index) {
@@ -3788,7 +3788,7 @@ static void test_brightness_limits_and_cancel(void)
   /* The knob rounds an existing off-grid percentage without a save on open. */
   fresh_editor(); wac_settings_apply_night(false);
   device_config_t baseline = current(), saved = baseline;
-  saved.day_brightness = 37; saved.night_brightness = 63;
+  saved.day_brightness = 17; saved.night_brightness = 63;
   assert(device_config_save_display(&baseline, &saved) == ESP_OK);
   wac_ui_settings_close(); open_editor(); fake_nvs_clear_activity();
   click("Display Settings");
@@ -3797,15 +3797,16 @@ static void test_brightness_limits_and_cancel(void)
     for (unsigned index = 0; index < 2; ++index) {
       unsigned slider_index = index;
       lv_obj_t *slider = find_type(lv_screen_active(), &lv_slider_class, &slider_index);
-      assert(slider && lv_slider_get_min_value(slider) == 4 && lv_slider_get_max_value(slider) == 20);
-      assert(lv_slider_get_value(slider) == (index ? 13 : 7));
+      assert(slider && lv_slider_get_min_value(slider) == 0 && lv_slider_get_max_value(slider) == 20);
+      assert(lv_slider_get_value(slider) == (index ? 13 : 3));
+      assert(!strcmp(lv_label_get_text(box_label(510, index ? 412 : 224, 140)), index ? "63%" : "17%"));
     }
     if (visit) header_back();
     else click("Done");
     assert(task_count == 0 && fake_nvs_calls(FAKE_SET) == 0);
   }
   click("Cancel");
-  assert(current().day_brightness == 37 && current().night_brightness == 63);
+  assert(current().day_brightness == 17 && current().night_brightness == 63);
   wac_settings_apply_night(false);
 }
 
@@ -4413,7 +4414,7 @@ static void test_credentials_save_failure_and_restart(void)
   assert(value.night_shift_mode == DEVICE_CONFIG_NIGHT_FIXED);
   assert(!strcmp(value.night_shift_start, "23:55") && !strcmp(value.night_shift_end, "00:05"));
   assert(value.night_sunset_offset_minutes == -20 && value.night_sunrise_offset_minutes == 10);
-  assert(value.day_brightness == 80 && value.night_brightness == 30);
+  assert(value.day_brightness == 80 && value.night_brightness == 10);
   unsigned writes = fake_nvs_calls(FAKE_SET);
   wac_settings_apply_night(true);
   menu_heading("Wi-Fi", true);
@@ -4997,7 +4998,7 @@ static bool capture_settings_run(const char *directory, const char *requested)
         wac_ui_settings_navigate(WAC_SETTINGS_BRIGHTNESS);
         for (unsigned slider = 0; slider < 2; ++slider) {
           unsigned index = slider; lv_obj_t *range = find_type(lv_screen_active(), &lv_slider_class, &index);
-          lv_slider_set_value(range, !strcmp(name, "brightness-min") ? 4 : 20, LV_ANIM_OFF);
+          lv_slider_set_value(range, !strcmp(name, "brightness-min") ? 0 : 20, LV_ANIM_OFF);
           lv_obj_send_event(range, LV_EVENT_VALUE_CHANGED, NULL);
         }
       }
@@ -7964,7 +7965,7 @@ static void test_brightness_alarm_restore(lv_indev_t *pointer)
     assert(app_ui_show_boot_screen(&config, &runtime, true) == ESP_OK);
     swipe(pointer, 600, 300, 600, 500);
     pointer_tap(pointer, visible_button("Display Settings"));
-    menu_row("Brightness", "Day 80% · Night 30%", 320, true, night);
+    menu_row("Brightness", "Day 80% · Night 10%", 320, true, night);
     pointer_tap(pointer, visible_button("Brightness"));
     assert(wac_ui_settings_view() == WAC_SETTINGS_BRIGHTNESS);
     lv_obj_t *sliders[2];
@@ -8006,7 +8007,7 @@ static void test_brightness_alarm_restore(lv_indev_t *pointer)
     menu_row("Brightness", "Day 70% · Night 40%", 320, true, night);
     pointer_tap(pointer, visible_button("Cancel"));
     pointer_tap(pointer, visible_button("Display Settings"));
-    menu_row("Brightness", "Day 80% · Night 30%", 320, true, night);
+    menu_row("Brightness", "Day 80% · Night 10%", 320, true, night);
     assert(fake_nvs_calls(FAKE_SET) == 0);
     wac_ui_settings_close();
   }

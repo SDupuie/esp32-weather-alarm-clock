@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## [1.3.0] - 2026-12-17
+
+**ESP32-P4 revision 3.x support and brightness controls**
+
+### Features
+
+- Install firmware on ESP32-P4 revisions 1.x and 3.x from the same Chrome installer. It detects the chip revision and checks the matching downloads before writing.
+- Adjust Day and Night brightness from 0% to 100%. At 0%, the backlight stays on at 20% on 1.x boards and 4% on 3.x boards.
+
+### Changed
+
+- New clocks default to 80% Day and 10% Night brightness. Updates keep saved percentages, which may look brighter on the new scale.
+- The installer requests sleep protection while visible and waits for the USB port to close when you stop device logs.
+
+See the [user guide](README.md) for current features and source credits. Product behavior is defined in [the architecture](docs/architecture.md).
+
 ## [1.2.0] - 2026-11-14
 
 **Night Shift brightness boost**

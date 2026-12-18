@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "nvs.h"
+#include "sdkconfig.h"
 
 #define NIGHT_NAMESPACE "wac_night"
 #define NIGHT_EFFECTIVE_KEY "effective"
@@ -18,6 +19,13 @@
 #define FADE_MAX_STEP 5
 #define NIGHT_BOOST_BRIGHTNESS 50
 #define NIGHT_TOUCH_HOLD_US 5000000
+#ifdef CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define BACKLIGHT_MIN 20
+#else
+#define BACKLIGHT_MIN 4
+#endif
+#define BACKLIGHT_SPAN (100 - BACKLIGHT_MIN)
+#define NO_BOOST_RETURN (-1)
 
 /* Only these copied values are shared. All other state belongs to the single
  * clock-control writer; no lock is held across NVS or backlight calls. */
@@ -31,7 +39,7 @@ static bool s_fade_started;
 static int s_brightness;
 static int64_t s_fade_step_us;
 static bool s_boost_reached;
-static int s_boost_return_target; /* Zero while there is no return to step. */
+static int s_boost_return_target = NO_BOOST_RETURN;
 static solar_times_t s_published_solar;
 /* Private to the clock-control writer. Calendar noons, rather than 24-hour
  * increments, keep the adjacent local dates correct across clock changes. */
@@ -208,7 +216,7 @@ esp_err_t wac_night_init(const device_config_t *config, const wac_time_snapshot_
   portEXIT_CRITICAL(&s_copy_lock);
   s_fade_started = false;
   s_boost_reached = false;
-  s_boost_return_target = 0;
+  s_boost_return_target = NO_BOOST_RETURN;
   s_initialized = true;
   /* Do not overwrite a record whose actual read failed. Its error is returned.
    * The live selection still applies for this run. */
@@ -247,6 +255,20 @@ void wac_night_note_touch(void)
   portEXIT_CRITICAL(&s_copy_lock);
 }
 
+/* Fades and the boost use slider percentages. During startup only, negative
+ * steps represent the distance below the board's usable minimum, so the
+ * display can still fade up from off even when the saved slider is zero. */
+static int slider_level(int backlight)
+{
+  int above_min = backlight - BACKLIGHT_MIN;
+  return above_min < 0 ? above_min : (above_min * 100 + BACKLIGHT_SPAN / 2) / BACKLIGHT_SPAN;
+}
+
+static int backlight_level(int slider)
+{
+  return BACKLIGHT_MIN + (slider < 0 ? slider : (slider * BACKLIGHT_SPAN + 50) / 100);
+}
+
 static esp_err_t advance_backlight(int target, bool boost, int max_step)
 {
   portENTER_CRITICAL(&s_copy_lock);
@@ -256,7 +278,7 @@ static esp_err_t advance_backlight(int target, bool boost, int max_step)
 
   int64_t now = esp_timer_get_time();
   if (!s_fade_started) {
-    s_brightness = bsp_display_brightness_get();
+    s_brightness = slider_level(bsp_display_brightness_get());
     s_fade_step_us = now;
     s_fade_started = true;
     if (!boost) return ESP_OK;
@@ -276,7 +298,7 @@ static esp_err_t advance_backlight(int target, bool boost, int max_step)
     if ((s_brightness < target && next > target)
         || (s_brightness > target && next < target)) next = target;
   }
-  esp_err_t err = bsp_display_brightness_set(next);
+  esp_err_t err = bsp_display_brightness_set(backlight_level(next));
   /* BSP updates its cached value before checking LEDC errors. Keep our last
    * successful level so a failed step is not mistaken for completed hardware. */
   if (err == ESP_OK) s_brightness = next;
@@ -290,7 +312,7 @@ static esp_err_t advance_backlight(int target, bool boost, int max_step)
 
 bool wac_night_boost_return_pending(void)
 {
-  return s_boost_return_target != 0;
+  return s_boost_return_target != NO_BOOST_RETURN;
 }
 
 esp_err_t wac_night_step_boost_return(void)
@@ -305,7 +327,7 @@ esp_err_t wac_night_step_boost_return(void)
   int target = touched ? NIGHT_BOOST_BRIGHTNESS : s_boost_return_target;
   esp_err_t err = advance_backlight(target, touched, 1);
   if (err == ESP_OK && s_brightness == target) {
-    s_boost_return_target = 0;
+    s_boost_return_target = NO_BOOST_RETURN;
     s_boost_reached = touched;
   }
   return err;
@@ -335,7 +357,7 @@ esp_err_t wac_night_update(const device_config_t *config, const wac_time_snapsho
     s_boost_return_target = target;
     fade_err = wac_night_step_boost_return();
   } else {
-    s_boost_return_target = 0;
+    s_boost_return_target = NO_BOOST_RETURN;
     if (boost) target = NIGHT_BOOST_BRIGHTNESS;
     fade_err = advance_backlight(target, boost, FADE_MAX_STEP);
     s_boost_reached = boost && s_fade_started && s_brightness == NIGHT_BOOST_BRIGHTNESS;

@@ -1,27 +1,56 @@
 {
   "name": "ESP32 Weather Alarm Clock",
-  "version": "1.2.0",
-  "new_install_prompt_erase": true,
-  "new_install_improv_wait_time": 0,
-  "builds": [
+  "version": "1.3.0",
+  "variants": [
     {
       "chipFamily": "ESP32-P4",
+      "revisionMajor": 1,
       "parts": [
         {
           "path": "bootloader.bin",
-          "offset": 8192
+          "offset": 8192,
+          "sha256": "05b2636ef7fa15bd843bd9618ff1e9f2c77b78f0f74fdc21feff7be2f873c365"
         },
         {
           "path": "partition-table.bin",
-          "offset": 32768
+          "offset": 32768,
+          "sha256": "98d34ab8be4b90f687d6bc4569903b2594f5bd0a1a8fdb8ea6b504ada54add6b"
         },
         {
           "path": "app.bin",
-          "offset": 65536
+          "offset": 65536,
+          "sha256": "b23f44bc57e5a173f10cea4917ca3a1768973eb3d6bd18c96c1e5f83dd49693d"
         },
         {
           "path": "storage.bin",
-          "offset": 21037056
+          "offset": 21037056,
+          "sha256": "a84654cb41a5eea2c676d53f12327d326251ed8719aa1b33b4d8e44016fef347"
+        }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-P4",
+      "revisionMajor": 3,
+      "parts": [
+        {
+          "path": "bootloader-rev3.bin",
+          "offset": 8192,
+          "sha256": "44eca0975a3ea995f1e84ad6902008909288ae9ed6d8c2532de91ee2d18b9682"
+        },
+        {
+          "path": "partition-table.bin",
+          "offset": 32768,
+          "sha256": "98d34ab8be4b90f687d6bc4569903b2594f5bd0a1a8fdb8ea6b504ada54add6b"
+        },
+        {
+          "path": "app-rev3.bin",
+          "offset": 65536,
+          "sha256": "377210627b3313f6947f06293964f497c4ddfcc4f74e56bf846aca4d1965efbd"
+        },
+        {
+          "path": "storage.bin",
+          "offset": 21037056,
+          "sha256": "a84654cb41a5eea2c676d53f12327d326251ed8719aa1b33b4d8e44016fef347"
         }
       ]
     }

@@ -1214,7 +1214,7 @@ static void slider(const char *title, int field_id, int value, int y)
   lv_obj_set_style_radius(obj, LV_RADIUS_CIRCLE, LV_PART_KNOB);
   lv_obj_set_style_pad_all(obj, 14, LV_PART_KNOB);
   lv_obj_set_style_shadow_width(obj, 0, LV_PART_KNOB);
-  lv_slider_set_range(obj, volume ? 2 : DEVICE_CONFIG_MIN_BRIGHTNESS / 5, 20);
+  lv_slider_set_range(obj, volume ? 2 : 0, 20);
   int initial = (value + 2) / 5;
   /* Configure the illustrated control before attaching its callback. Opening
    * it rounds the knob to the nearest step without saving settings. */

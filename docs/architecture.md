@@ -205,7 +205,7 @@ Use the same raised active label/input placement for location, API key, room nam
 
 Alarm Time and Fixed Schedule start/end use the same time control. Each minute-arrow press adds or subtracts five minutes, advancing or reducing the hour when minutes cross an hour boundary. This also changes AM/PM across noon or midnight and wraps between 23:55 and 00:00. Opening or leaving a time editor does not round an existing saved minute value. Hour and AM/PM have separate buttons.
 
-Volume and Day/Night Brightness sliders use an 8px visible track and a 36px circular handle, centered in a 48px-high touch area. Alarm volume is 10–100%, Sound Machine volume is 0–100%, and Day/Night brightness is 20–100%. All four controls use 5-percentage-point increments when adjusted. Each editor follows its saving rules; a valid saved slider percentage remains unchanged until that slider is adjusted. Day/Night colors and control positions follow the visual reference.
+Volume and Day/Night Brightness sliders use an 8px visible track and a 36px circular handle, centered in a 48px-high touch area. Alarm volume is 10–100%, Sound Machine volume is 0–100%, and Day/Night brightness is 0–100%. All four controls use 5-percentage-point increments when adjusted. Each editor follows its saving rules; a valid saved slider percentage remains unchanged until that slider is adjusted. Day/Night colors and control positions follow the visual reference.
 
 Open the existing Brightness editor from Display Settings. Its Back and Done return to Display Settings, retaining the Display draft. Menu placement does not change brightness ownership, defaults, limits or backlight behavior.
 
@@ -247,7 +247,7 @@ The Sunrise/Sunset Offsets page shows tonight's start and tomorrow's end from th
 
 When solar scheduling lacks usable time, identify the wait for time sync. With usable time but no applied weather location, identify the missing location and direct the user to set one. If both inputs exist but the required solar events are unavailable, retain the generic unavailable-events guidance. Show the same reason in the Night Shift summary when Sunset to Sunrise is selected; refresh open views without discarding drafts. Trustworthy backup-clock time remains sufficient even while network synchronization is pending. These notices describe the existing appearance/brightness fallback; they do not change its behavior.
 
-Defaults: Off, fixed endpoints 22:00/06:00, zero solar offsets and Day/Night brightness 80%/30%. Solar-offset choices are -120..+120 minutes in five-minute steps; brightness choices are 20..100%.
+Defaults: Off, fixed endpoints 22:00/06:00, zero solar offsets and Day/Night brightness 80%/10%. Solar-offset choices are -120..+120 minutes in five-minute steps.
 
 Remember the last effective Day/Night appearance for startup fallback.
 
@@ -256,7 +256,8 @@ Remember the last effective Day/Night appearance for startup fallback.
 - Use the current configured brightness for the selected appearance as the base level. With Night Shift active and Night brightness below 50%, raise the backlight to 50% on the next clock-control update after a detected touch. Each successful reading with a contact, including a held press or drag, extends the deadline until five elapsed seconds after that reading.
 - Ringing and snoozed alarms, including restored snoozes, also hold the 50% boost under the same Night brightness condition. Dismissal or cancellation ends the alarm hold. Any remaining touch time still applies.
 - When neither hold applies after reaching the 50% boost, fade toward the configured Night level by one percentage point about every 50 ms. A delayed step cannot skip brightness levels. A new touch during the fade restores 50% at the next backlight step. In Day or at a Night setting of 50% or higher, use the configured level and clear the touch deadline. Keep the boost in memory, separate from the saved settings and selected appearance.
-- On loading, raise an existing brightness below 20% to 20% in memory so the display remains readable. Do not rewrite that stored preference during startup; an explicit settings save uses the normal save rules. Values above 100% and storage read errors still fail validation/startup. Intermediate startup fade steps may pass below 20%; the minimum applies to the selected brightness.
+- Store and load the displayed percentage unchanged. Reject values above 100% and propagate storage read errors. Existing saved percentages keep their numbers. Do not rewrite them at startup.
+- `night.c` runs fades and the touch/alarm boost on the displayed scale. Convert to the board backlight setting by linear interpolation, rounded to the nearest whole percent. The 1.x build maps 0–100% to 20–100% and the 3.x build maps it to 4–100%. Zero selects the dimmest usable setting. Only the startup transition from an unlit panel may pass below that minimum.
 - Persist only effective Day/Night changes, not clock ticks, draft previews, or brightness-fade steps.
 - Use ordinary storage operations and error reporting. A failed appearance save does not prevent the display from changing; a later restart may restore the older saved appearance. Do not add snapshots, a journal, or a recovery coordinator for this value.
 
@@ -712,7 +713,9 @@ The board uses 32 MB flash with ESP-IDF's extended cache-address option and its 
 
 `main/CMakeLists.txt` is the sole firmware source list, explicitly including UI, generated artwork and fonts. Generators update asset contents without another manifest or a directory-scan fallback. Add or remove filenames there when the asset set changes. Asset/font generation uses the existing tools and `tools/generate_lvgl_image.py` PNG decoder; generator and build commands belong in the [build guide](build.md).
 
-`docs/index.html` is the browser-installation page. The existing `build-release.sh` helper copies build outputs into `docs/firmware/`; it does not publish the page or choose a version. Installation and build commands remain in the README and build guide.
+The same application supports ESP32-P4 chip revisions 1.x and 3.x. ESP-IDF requires a separate bootloader and application for each family. Keep features, settings, flash layout and recordings the same. The ordinary development configuration targets 1.x. The release helper builds both families in separate directories, checks their image revision ranges and shared files, and packages them under `docs/firmware/` with offsets, checksums and the compiled version. It does not publish or flash.
+
+`docs/index.html` reads the selected chip's revision before installation and uses the matching files from the generated manifest. Stop before erasing or writing if the chip is unsupported, identification fails or a download fails verification. Preserve settings unless the user explicitly selects erase. From confirmation through restart and disconnect, request screen wake protection while visible and release it on hide or completion. Installation continues if protection is unavailable. Stop logs waits for the reader, any pending console write and any active reset signals before closing the port. Allow reselection after device loss and block reuse if release is uncertain. Installation and build commands remain in the README and build guide.
 
 ### Artwork storage
 

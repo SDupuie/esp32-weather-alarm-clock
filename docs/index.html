@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ESP32 Weather Alarm Clock — Firmware Installation</title>
-  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
   <style>
     html, body {
       margin: 0;
@@ -69,10 +68,47 @@
       border-color: rgba(120, 165, 255, 0.28);
     }
 
-    esp-web-install-button {
-      --esp-tools-button-color: #4474d6;
-      display: inline-block;
+    button {
+      background: #3868c6;
+      color: white;
+      font: inherit;
+      border: 0;
+      border-radius: 16px;
+      padding: 8px 16px;
       margin: 6px 0 4px;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    dialog {
+      max-width: min(440px, 80vw);
+      background: #152036;
+      color: inherit;
+      border: 1px solid #48648b;
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.65);
+    }
+
+    #install-progress {
+      width: 90%;
+    }
+
+    #log-output {
+      max-height: 16rem;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-align: left;
+      background: #0b0e16;
+      padding: 10px;
     }
 
     .compat-warning {
@@ -133,38 +169,56 @@
     </div>
 
     <div class="compat-warning">
-      <strong>Before you start:</strong> this only works in <strong>Chrome, Edge, or Firefox on a Windows, Mac, ChromeOS,
-      or Linux computer</strong>. It does not work in Safari, and it does not work on an iPhone or iPad at all
-      (Apple doesn't allow it). Android phones aren't supported either — you'll need an actual computer.
+      <strong>Before you start</strong> — Use Google Chrome on a Windows, Mac, ChromeOS, or Linux computer.
     </div>
 
     <div class="card install-card" id="installer">
       <h2>Step 1: Connect and Flash</h2>
       <ol style="text-align: left;">
-        <li>Plug your ESP32-P4 board into your computer with a USB-C cable. (Make sure it's a real data cable —
-          some cables that come with chargers are power-only and won't work here.)</li>
-        <li>Click the button below, and pick your board from the list your browser shows (it may show up as
-          "USB JTAG/serial debug unit" or similar).</li>
-        <li>Choose <strong>Install</strong>. Leave <strong>Erase device</strong> unchecked to keep your saved
-          Wi-Fi, weather API key and other settings. Check it only if you want to erase all saved data.</li>
-        <li>Continue and confirm installation. It writes the firmware and Sound Machine recordings, then
-          restarts the board. Don't unplug it or close this tab while installation is running.</li>
-        <li>When installation finishes, close the installer and check the display. If you kept your settings,
-          the clock should return with those settings. Otherwise, complete setup below.</li>
+        <li>Connect the board's <strong>USB</strong> port to your computer with a USB-C data cable.</li>
+        <li>Click <strong>Connect</strong> and choose your board from the list. It usually appears as
+          <strong>USB JTAG/serial debug unit</strong>.</li>
+        <li>Leave <strong>Erase device</strong> unchecked to keep your Wi-Fi, weather API key and other saved
+          settings. Click <strong>Install</strong>. The installer automatically detects the chip revision.</li>
+        <li>Confirm installation. Keep the cable connected, this tab visible and your computer awake while the installer writes
+          the firmware and Sound Machine recordings. The board restarts when installation finishes.</li>
       </ol>
-      <p>
-        <esp-web-install-button manifest="firmware/manifest.json"></esp-web-install-button>
-      </p>
-      <p style="font-size: 14px; color: rgba(210,220,240,0.6);">
-        Setting this board up for the first time, or updating one that's already running — same button either way.
-      </p>
+      <p><button id="connect" type="button">Connect</button></p>
+      <div id="device-actions" hidden>
+        <label><input id="erase" type="checkbox" /> Erase device</label>
+        <div>
+          <button id="install" type="button">Install</button>
+          <button id="logs" type="button">Logs &amp; Console</button>
+          <button id="disconnect" type="button">Disconnect</button>
+        </div>
+      </div>
+      <p id="status" role="status"></p>
+      <progress id="install-progress" max="100" hidden aria-label="Installation progress"></progress>
+      <dialog id="confirm-install" aria-labelledby="confirm-title">
+        <form method="dialog">
+          <h2 id="confirm-title">Confirm installation</h2>
+          <p id="confirm-details"></p>
+          <button value="cancel" autofocus>Cancel</button>
+          <button value="install">Install firmware</button>
+        </form>
+      </dialog>
+      <details id="device-log" hidden>
+        <summary id="log-title">Installer log</summary>
+        <pre id="log-output" tabindex="0"></pre>
+        <form id="console-command" hidden>
+          <label>Command <input id="command" type="text" /></label>
+          <button>Send</button>
+        </form>
+        <button id="reset" type="button" hidden>Reset board</button>
+        <button id="download-log" type="button">Download log</button>
+        <button id="stop-logs" type="button" hidden>Stop logs</button>
+      </details>
     </div>
 
     <div class="card" id="not-supported">
       <h2>Your browser can't do this</h2>
       <p>
-        This page needs a feature called Web Serial, which is only available in Chrome, Edge, or Firefox on a
-        desktop computer. Please open this page again in one of those browsers.
+        Open this page in desktop Google Chrome over HTTPS to use your computer's USB serial port.
       </p>
     </div>
 
@@ -188,12 +242,12 @@
       <ul>
         <li><strong>Don't see your device in the list?</strong> Try a different USB cable (it needs to carry data,
           not just power), or try a different USB port.</li>
-        <li><strong>"Failed to initialize" / won't connect?</strong> Unplug and replug the board, then try again.
-          If that doesn't help, try a different browser — Chrome, Edge, and Firefox don't all behave identically
-          here. On some boards you may need to hold the <strong>BOOT</strong> button while plugging in or clicking
-          Install; look for small labeled buttons near the USB port if nothing else works.</li>
-        <li><strong>Install button greyed out or missing?</strong> Double check you're using Chrome, Edge, or
-          Firefox — not Safari.</li>
+        <li><strong>Won't connect?</strong> Close other apps or tabs using the serial port. Unplug and reconnect
+          the board, then try again. If needed, hold <strong>BOOT</strong> while pressing and releasing
+          <strong>RESET</strong>, then release <strong>BOOT</strong> and try again.</li>
+        <li><strong>USB port disappeared after updating?</strong> Connect the board's outer <strong>USB TO UART</strong>
+          socket and try again. Chrome on Mac may list it as <strong>USB Single Serial</strong>. Installation through
+          this socket takes longer.</li>
         <li><strong>Still no luck?</strong> You can build and flash from source using the manual
           <a href="https://github.com/SDupuie/esp32-weather-alarm-clock/blob/main/docs/build.md#build-without-a-board">build</a>
           and <a href="https://github.com/SDupuie/esp32-weather-alarm-clock/blob/main/docs/build.md#flash-with-a-board">flash</a>
@@ -214,10 +268,365 @@
     </p>
   </main>
 
-  <script>
-    if (!("serial" in navigator)) {
+  <script type="module">
+    const byId = (id) => document.getElementById(id);
+    const connect = byId("connect");
+    const deviceActions = byId("device-actions");
+    const install = byId("install");
+    const erase = byId("erase");
+    const logs = byId("logs");
+    const disconnect = byId("disconnect");
+    const status = byId("status");
+    const progress = byId("install-progress");
+    const confirmation = byId("confirm-install");
+    const logPanel = byId("device-log");
+    const logOutput = byId("log-output");
+    const consoleCommand = byId("console-command");
+    const reset = byId("reset");
+    const stopLogs = byId("stop-logs");
+    const manifestUrl = new URL("firmware/manifest.json", location.href);
+    let port;
+    let logSession;
+
+    if (!window.isSecureContext || !("serial" in navigator)) {
       document.body.classList.add("no-web-serial");
     }
+
+    function setBusy(busy) {
+      connect.disabled = install.disabled = erase.disabled = logs.disabled = disconnect.disabled = busy;
+    }
+
+    function appendLog(data) {
+      const follow = logOutput.scrollHeight - logOutput.scrollTop <= logOutput.clientHeight + 2;
+      logOutput.textContent = (logOutput.textContent + data).slice(-65536);
+      if (follow) logOutput.scrollTop = logOutput.scrollHeight;
+    }
+
+    function startLog(title, open) {
+      byId("log-title").textContent = title;
+      logOutput.textContent = "";
+      logPanel.hidden = false;
+      logPanel.open = open;
+    }
+
+    async function loadFlasher() {
+      try {
+        return await import("https://unpkg.com/esptool-js@0.7.1/bundle.js");
+      } catch {
+        throw new Error("Could not load the installer. Check your internet connection and reload this page.");
+      }
+    }
+
+    async function resetBoard(transport, HardReset, usingUsbOtg = false) {
+      // Assert reset before the library's reset strategy releases it.
+      await transport.setRTS(true);
+      await new HardReset(transport, usingUsbOtg).reset();
+    }
+
+    async function downloadPart({ path, offset, sha256 }) {
+      if (!path || !Number.isSafeInteger(offset) || offset < 0) {
+        throw new Error("Invalid firmware file in the installer manifest.");
+      }
+      const response = await fetch(new URL(path, manifestUrl), { cache: "no-cache" });
+      if (!response.ok) throw new Error(`Could not download ${path} (HTTP ${response.status}).`);
+      const data = new Uint8Array(await response.arrayBuffer());
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+      const hex = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (!data.length || hex !== sha256) throw new Error(`Download verification failed for ${path}.`);
+      return { data, address: offset };
+    }
+
+    function confirmInstall(message) {
+      byId("confirm-details").textContent = message;
+      confirmation.returnValue = "";
+      return new Promise((resolve) => {
+        confirmation.addEventListener("close", () => resolve(confirmation.returnValue === "install"), { once: true });
+        confirmation.showModal();
+      });
+    }
+
+    connect.addEventListener("click", async () => {
+      setBusy(true);
+      try {
+        port = await navigator.serial.requestPort();
+        erase.checked = false;
+        connect.hidden = true;
+        deviceActions.hidden = false;
+        status.textContent = "Board selected.";
+      } catch (error) {
+        status.textContent = error.name === "NotFoundError" ? "No board selected." : error.message;
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    function clearSelection(message) {
+      port = undefined;
+      deviceActions.hidden = true;
+      connect.hidden = false;
+      status.textContent = message;
+      connect.focus();
+    }
+
+    disconnect.addEventListener("click", () => clearSelection("Disconnected."));
+
+    function keepScreenAwake() {
+      let currentRequest;
+      let lock;
+
+      function release() {
+        currentRequest = undefined;
+        lock?.release().catch(() => {});
+        lock = undefined;
+      }
+
+      async function update() {
+        release();
+        if (document.visibilityState !== "visible") return;
+        try {
+          const request = currentRequest = navigator.wakeLock.request("screen");
+          const granted = await request;
+          // A hidden tab or finished installation no longer owns this grant.
+          if (request === currentRequest) lock = granted;
+          else await granted.release();
+        } catch {
+          // Sleep protection is optional and must never interrupt a flash.
+        }
+      }
+
+      document.addEventListener("visibilitychange", update);
+      update();
+      return () => {
+        document.removeEventListener("visibilitychange", update);
+        release();
+      };
+    }
+
+    install.addEventListener("click", async () => {
+      setBusy(true);
+      progress.hidden = true;
+      startLog("Installer log", false);
+      const eraseFirst = erase.checked;
+      let transport, HardReset, stopKeepingAwake;
+      let usingUsbOtg = false;
+      let flashStarted = false;
+      let outcome;
+
+      try {
+        status.textContent = "Reading the chip revision…";
+        const flasher = await loadFlasher();
+        HardReset = flasher.HardReset;
+        transport = new flasher.Transport(port);
+        const loader = new flasher.ESPLoader({
+          transport,
+          baudrate: 115200,
+          terminal: {
+            clean() { logOutput.textContent = ""; },
+            write: appendLog,
+            writeLine: (line) => appendLog(line + "\n"),
+          },
+        });
+        // Detect in ROM before loading any revision-specific code into the chip.
+        await loader.detectChip();
+        if (loader.chip.CHIP_NAME !== "ESP32-P4" || loader.secureDownloadMode) {
+          throw new Error("Could not verify a supported ESP32-P4 chip revision.");
+        }
+        const major = await loader.chip.getMajorChipVersion(loader);
+        const minor = await loader.chip.getMinorChipVersion(loader);
+        const revision = `ESP32-P4 revision ${major}.${minor}`;
+        if ((major !== 1 && major !== 3) || !Number.isInteger(minor) || minor < 0 || minor > 15) {
+          throw new Error(`${revision} is unsupported. This installer supports revisions 1.x and 3.x.`);
+        }
+        usingUsbOtg = await loader.usesUsbOtg();
+        // Disable the board's download-mode watchdog before waiting for confirmation.
+        await loader.chip.postConnect(loader);
+
+        const response = await fetch(manifestUrl, { cache: "no-cache" });
+        if (!response.ok) throw new Error(`Could not load the firmware list (HTTP ${response.status}).`);
+        const manifest = await response.json();
+        const matches = manifest.variants?.filter((build) =>
+          build.chipFamily === "ESP32-P4" && build.revisionMajor === major);
+        const parts = matches?.[0]?.parts;
+        if (matches?.length !== 1 || !Array.isArray(parts) || parts.length !== 4) {
+          throw new Error(`No matching firmware files for ${revision}.`);
+        }
+        status.textContent = `Detected ${revision}.`;
+        const eraseMessage = eraseFirst ? "All saved data will be erased." : "Your saved settings will be kept.";
+        if (await confirmInstall(`Install ${manifest.name} ${manifest.version} for ${revision}? ${eraseMessage}`)) {
+          stopKeepingAwake = keepScreenAwake();
+          status.textContent = "Downloading and checking firmware…";
+          const fileArray = await Promise.all(parts.map(downloadPart));
+          await loader.runStub();
+          if (!loader.IS_STUB) throw new Error("Could not start the flash loader.");
+          if (await loader.detectFlashSize() !== "32MB") {
+            throw new Error("Could not verify the board's 32 MB flash memory.");
+          }
+          flashStarted = true;
+          if (eraseFirst) {
+            status.textContent = "Erasing device…";
+            await loader.eraseFlash();
+          }
+
+          status.textContent = `Writing firmware for ${revision}…`;
+          progress.hidden = false;
+          progress.value = 0;
+          const totalSize = fileArray.reduce((sum, file) => sum + file.data.length, 0);
+          await loader.writeFlash({
+            fileArray,
+            flashSize: "keep",
+            flashMode: "keep",
+            flashFreq: "keep",
+            compress: true,
+            eraseAll: false,
+            reportProgress(index, written, total) {
+              const previous = fileArray.slice(0, index).reduce((sum, file) => sum + file.data.length, 0);
+              progress.value = Math.floor((previous + written / total * fileArray[index].data.length) / totalSize * 100);
+            },
+          });
+          outcome = `Installation complete for ${revision}. Check the clock display.`;
+        } else {
+          outcome = "Installation canceled.";
+        }
+      } catch (error) {
+        appendLog(`\n${error.message}\n`);
+        logPanel.open = true;
+        outcome = flashStarted ? `Installation failed. ${error.message}` : `${error.message} No firmware was written.`;
+      } finally {
+        if (transport && port.readable) {
+          status.textContent = "Restarting the board…";
+          try {
+            await resetBoard(transport, HardReset, usingUsbOtg);
+          } catch (error) {
+            appendLog(`\nReset failed: ${error.message}\n`);
+            outcome += " Press RESET on the board to restart it.";
+          }
+          try {
+            await transport.disconnect();
+          } catch (error) {
+            appendLog(`\nClosing the port failed: ${error.message}\n`);
+          }
+        }
+        stopKeepingAwake?.();
+        progress.hidden = true;
+        status.textContent = outcome;
+        setBusy(false);
+      }
+    });
+
+    function stopReading() {
+      consoleCommand.hidden = reset.hidden = stopLogs.hidden = true;
+      status.textContent = "Stopping device logs…";
+      logSession?.controller.abort();
+    }
+
+    logs.addEventListener("click", async () => {
+      setBusy(true);
+      startLog("Device logs", true);
+      const session = { controller: new AbortController() };
+      const { signal } = session.controller;
+      let opened = false;
+      let outcome;
+      try {
+        await port.open({ baudRate: 115200, bufferSize: 8192 });
+        opened = true;
+        const source = port.readable;
+        if (!source) throw new Error("Device log connection lost.");
+        logSession = session;
+        status.textContent = "Reading device logs…";
+        reset.disabled = false;
+        consoleCommand.hidden = reset.hidden = stopLogs.hidden = false;
+
+        // Stopping the decoder output can finish before the serial reader unlocks.
+        const decoder = new TextDecoderStream();
+        const results = await Promise.allSettled([
+          source.pipeTo(decoder.writable),
+          decoder.readable.pipeTo(new WritableStream({ write: appendLog }), { signal }),
+        ]);
+        outcome = signal.aborted ? "Device logs stopped." : "Device log connection ended.";
+        for (const result of results) {
+          if (result.status === "rejected" && !(signal.aborted && result.reason === signal.reason)) {
+            throw result.reason;
+          }
+        }
+      } catch (error) {
+        outcome = `Device log error: ${error.message}`;
+        appendLog(`\n${outcome}\n`);
+      } finally {
+        stopReading();
+        logSession = undefined;
+        await Promise.allSettled([session.send, session.reset]);
+        try {
+          if (opened) await port.close();
+        } catch (error) {
+          appendLog(`\nClosing the port failed: ${error.message}\n`);
+          // Only this handler closes the port, so it cannot already be closing.
+          if (error.name === "InvalidStateError") {
+            setBusy(false);
+            clearSelection("Device disconnected. Connect again to select a port.");
+          } else {
+            status.textContent = "Could not close the port. Close this tab and reopen the installer.";
+          }
+          return;
+        }
+        status.textContent = outcome;
+        setBusy(false);
+      }
+    });
+
+    stopLogs.addEventListener("click", stopReading);
+
+    async function sendCommand() {
+      const input = byId("command");
+      const writer = port.writable.getWriter();
+      try {
+        await writer.write(new TextEncoder().encode(input.value + "\r\n"));
+        input.value = "";
+      } finally {
+        writer.releaseLock();
+      }
+    }
+
+    consoleCommand.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const session = logSession;
+      if (!session || session.controller.signal.aborted || session.send) return;
+      try {
+        session.send = sendCommand();
+        await session.send;
+      } catch (error) {
+        appendLog(`\nSending command failed: ${error.message}\n`);
+      } finally {
+        session.send = undefined;
+      }
+    });
+
+    reset.addEventListener("click", async () => {
+      const session = logSession;
+      if (!session || session.controller.signal.aborted || reset.disabled) return;
+      reset.disabled = true;
+      try {
+        const { Transport, HardReset } = await loadFlasher();
+        if (session !== logSession || session.controller.signal.aborted) return;
+        session.reset = resetBoard(new Transport(port), HardReset);
+        await session.reset;
+      } catch (error) {
+        if (session.reset || (session === logSession && !session.controller.signal.aborted)) {
+          appendLog(`\nReset failed: ${error.message}\n`);
+        }
+      } finally {
+        session.reset = undefined;
+        if (session === logSession) reset.disabled = false;
+      }
+    });
+
+    byId("download-log").addEventListener("click", () => {
+      const url = URL.createObjectURL(new Blob([logOutput.textContent], { type: "text/plain" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "weather-alarm-clock-log.txt";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
   </script>
 </body>
 </html>

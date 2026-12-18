@@ -145,7 +145,15 @@ If you installed ESP-IDF manually rather than using the installation manager, it
 
 ## Build without a board
 
-Before the **first build of your downloaded project**, enter this in the prepared window while it is working in the project folder:
+The **chip revision** is separate from the clock software version. [Espressif requires different builds](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32p4/api-reference/kconfig-reference.html#config-esp32p4-selects-rev-less-v3) for ESP32-P4 revisions 1.x and 3.x. Both use the same source. To check a connected board, close the installer and run `python -m esptool --chip esp32p4 -p PORT flash_id` with the [serial port name](#flash-with-a-board). This restarts the board without writing to it. Look for `revision v1.x` or `revision v3.x` with a number in place of x. Stop for any other chip or revision.
+
+The ordinary build below targets **1.x**. For **3.x**, use this command instead of the ordinary build and set-target steps. It uses its own build directory and settings. Keep the same directory for subsequent builds and flashing.
+
+```text
+idf.py -B build-rev3 -D IDF_TARGET=esp32p4 -D CLOCK_P4_REV=3 build
+```
+
+For **1.x**, before the **first build of your downloaded project**, enter this in the prepared window while it is working in the project folder:
 
 ```text
 idf.py set-target esp32p4
@@ -177,12 +185,21 @@ Connect the board using a USB-C data cable. Close Chrome's installer and any oth
 | Windows | `COM5` | `idf.py -p COM5 flash` |
 | Linux | `/dev/ttyACM0` | `idf.py -p /dev/ttyACM0 flash` |
 
-After preparing the tools and building, enter these commands. Replace `PORT` with the actual name from your computer; do not type the word `PORT` unchanged.
+The examples above and the following commands are for **1.x**. Replace `PORT` with the actual name from your computer; do not type the word `PORT` unchanged.
 
 ```text
 idf.py -p PORT flash
 idf.py -p PORT monitor
 ```
+
+For **3.x**, use the separate build from above instead:
+
+```text
+idf.py -B build-rev3 -p PORT flash
+idf.py -B build-rev3 -p PORT monitor
+```
+
+If the board's USB connection is missing, try the outer **USB TO UART** socket and use the port that appears. Never force an incompatible image onto a board.
 
 The `flash` command installs the firmware and recordings, then restarts the board. It includes all four required images: the bootloader, partition table, application and recordings. Ordinary flashing does not erase saved settings; do not add `erase-flash` when updating an existing clock.
 
@@ -192,7 +209,7 @@ The optional `monitor` command displays messages from the running board. Hold **
 
 VS Code is optional. If you use it, install Espressif's [ESP-IDF extension](https://github.com/espressif/vscode-esp-idf-extension) and open the project folder as the firmware project.
 
-The `scripts/*.sh` helpers are for a Bash environment on Mac or Linux. Once ESP-IDF is activated, `scripts/build.sh`, `scripts/flash.sh PORT` and `scripts/monitor.sh PORT` wrap the shared commands above. `scripts/set-target.sh` selects ESP32-P4 and resets the local build configuration, just like `idf.py set-target esp32p4`.
+The `scripts/*.sh` helpers are for a Bash environment on Mac or Linux. The following development wrappers and `setup.sh` use the ordinary **1.x** build. For **3.x**, use the explicit commands above. Once ESP-IDF is activated, `scripts/build.sh`, `scripts/flash.sh PORT` and `scripts/monitor.sh PORT` wrap the shared commands above. `scripts/set-target.sh` selects ESP32-P4 and resets the local build configuration, just like `idf.py set-target esp32p4`.
 
 Alternatively, `scripts/setup.sh` resets the target configuration, builds, detects the connected board, and flashes it. It optionally opens the monitor. Use it when that reset and flash are intended. It does not install a toolchain or update repository source.
 
@@ -210,9 +227,9 @@ This optional packaging helper requires Bash on Mac or Linux. After selecting ES
 scripts/build-release.sh
 ```
 
-This builds through the normal build helper and copies four firmware images into `docs/firmware/`: bootloader, partition table, application and `storage.bin` with the nine Sound Machine recordings. The installer manifest includes all four at the current partition offsets. It does not publish the website or flash a board.
+This command builds both families in `build-rev1/` and `build-rev3/`. It checks the revision ranges and verifies that both builds use identical partition tables and recordings. It copies both bootloader/application pairs and one copy of each shared image into `docs/firmware/`. The installer reads `manifest.json` generated from the build version, image offsets and SHA-256 file checksums. The command neither flashes a board nor publishes the site.
 
-Before preparing a versioned release, set `PROJECT_VER` in the root `CMakeLists.txt` and `version` in `docs/firmware/manifest.json` to the same release number, then run the helper. `PROJECT_VER` identifies the compiled firmware; the manifest version is shown by Chrome's installer. The helper does not choose or change either version.
+Set `PROJECT_VER` in the root `CMakeLists.txt` before preparing a new release. Keep the generated manifest and images together with the matching installer page. See [installer checks](../tests/README.md#firmware-installation).
 
 ## Regenerate artwork (optional)
 
